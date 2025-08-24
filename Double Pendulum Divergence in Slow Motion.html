@@ -1,0 +1,416 @@
+﻿<style>
+    :root {
+        --bg: #000;
+        --upper: #69E7FF;
+        --lower: #69ffcc;
+        --trail: #E7FF69;
+        --accent: #CC69FF;
+        --text: #E7FF69;
+        --text-dim: #bfe79d;
+    }
+
+    html,
+    body {
+        margin: 0;
+        padding: 0;
+        background: var(--bg);
+        color: var(--text);
+        font-family: system-ui, -apple-system, Segoe UI, Roboto, Helvetica, Arial;
+    }
+
+    .dp-wrap {
+        font-family: system-ui, -apple-system, Segoe UI, Roboto, Helvetica, Arial, "Apple Color Emoji", "Segoe UI Emoji";
+        color: var(--text);
+        background: var(--bg);
+        overflow-x: hidden;
+    }
+
+    .dp-title {
+        text-align: center;
+        margin: .5rem 0 1rem 0;
+        font-weight: 700;
+        background: linear-gradient(90deg, var(--upper), var(--lower), var(--trail), var(--accent));
+        color: transparent;
+        letter-spacing: .02em;
+        text-shadow: 0 0 22px #CC69FF22;
+        font-size: clamp(18px, 4vw, 28px);
+    }
+
+    .dp-canvas-wrap {
+        position: relative;
+        width: 100%
+    }
+
+    canvas {
+        display: block;
+        width: 100%;
+        height: auto;
+        image-rendering: optimizeQuality
+    }
+
+    /* Controls Container */
+    .dp-main-box,
+    .dp-neigh-box {
+        position: relative;
+        width: 100vw;
+        margin-left: 50%;
+        transform: translateX(-50%);
+        background: var(--bg);
+    }
+
+    /*Controls Box*/
+    .dp-ctrl {
+        max-width: 880px;
+        margin: .5rem auto;
+        padding: .75rem;
+        border: 2px solid #69E7FF33;
+        border-radius: 12px;
+        /*   box-shadow: 0 6px 24px #0008, 0 0 30px #CC69FF14 inset;*/
+        background: radial-gradient(120% 100% at 0% 0%, #69E7FF12 0%, #0000 55%), radial-gradient(120% 100% at 100% 100%, #CC69FF18 0%, #0000 55%), #050505;
+    }
+
+    .dp-ctrl label {
+        display: flex;
+        justify-content: space-between;
+        align-items: baseline;
+        color: var(--text);
+    }
+
+    .dp-ctrl output {
+        min-width: 66px;
+        text-align: right;
+        font-variant-numeric: tabular-nums;
+        color: var(--text-dim)
+    }
+
+    .dp-ctrl input[type="range"] {
+        -webkit-appearance: none;
+        width: 100%;
+        height: 10px;
+        border-radius: 999px;
+        background: linear-gradient(90deg, var(--upper), var(--lower), var(--trail), var(--accent));
+        box-shadow: inset 0 0 0 1px #ffffff22, 0 0 14px #CC69FF33
+    }
+
+    .dp-ctrl input[type="range"]::-webkit-slider-thumb {
+        -webkit-appearance: none;
+        width: 20px;
+        height: 20px;
+        border-radius: 50%;
+        border: 2px solid #ffffffaa;
+        background: radial-gradient(circle at 30% 30%, #ffffffaa, #ffffff00 55%), radial-gradient(circle at 70% 70%, #ffffff99, #ffffff00 55%), var(--accent);
+        box-shadow: 0 0 10px #CC69FF88, 0 2px 6px #000
+    }
+
+    .dp-note {
+        margin: .5rem 12px 1.2rem;
+        color: var(--text-dim);
+        font-size: 13px;
+        text-align: center
+    }
+
+    .dp-grid {
+        position: relative;
+        width: 100vw;
+        margin-left: 50%;
+        transform: translateX(-50%);
+        background: var(--bg);
+    }
+
+    .dp-grid canvas {
+        border-radius: 12px;
+        box-shadow: 0 0 0 1px #ffffff22, 0 6px 30px #000000aa, inset 0 0 60px #69E7FF0b;
+        background: #000
+    }
+</style>
+
+<!-- Top Panel -->
+<div class="dp-wrap">
+    <div class="dp-grid">
+        <canvas id="neighbors" width="1200" height="800"></canvas>
+
+        <div class="dp-ctrls">
+            <div class="dp-ctrl">
+                <label for="dp-th1">θ₁ upper angle</label>
+                <input id="dp-th1" type="range" min="-180" max="180" step="0.1" value="173.7">
+                <output id="dp-th1-out">173.7°</output>
+            </div>
+            <div class="dp-ctrl">
+                <label for="dp-th2">θ₂ lower angle</label>
+                <input id="dp-th2" type="range" min="-180" max="180" step="0.1" value="-137.3">
+                <output id="dp-th2-out">-137.3°</output>
+            </div>
+            <div class="dp-ctrl">
+                <label for="dp-speed">Speed</label>
+                <input id="dp-speed" type="range" min="0.1" max="1.0" step="0.01" value="0.17">
+                <output id="dp-speed-out">0.17</output>
+            </div>
+            <div class="dp-ctrl">
+                <label for="dp-trail">Trail (s)</label>
+                <input id="dp-trail" type="range" min="0" max="8" step="0.25" value="4">
+                <output id="dp-trail-out">4.00 s</output>
+            </div>
+        </div>
+
+
+        <!-- Single Reference Pendulum -->
+        <div class="dp-canvas-wrap">
+            <canvas id="dp-canvas" width="1200" height="800"></canvas>
+        </div>
+    </div>
+</div>
+
+<script>
+    // DOM
+    var canvas = document.getElementById('dp-canvas');
+    var ctx = canvas.getContext('2d');
+    var nCanvas = document.getElementById('neighbors');
+    var nCtx = nCanvas.getContext('2d');
+
+    var th1Slider = document.getElementById('dp-th1');
+    var th1Out = document.getElementById('dp-th1-out');
+    var th2Slider = document.getElementById('dp-th2');
+    var th2Out = document.getElementById('dp-th2-out');
+    var speedSlider = document.getElementById('dp-speed');
+    var speedOut = document.getElementById('dp-speed-out');
+    var trailSlider = document.getElementById('dp-trail');
+    var trailOut = document.getElementById('dp-trail-out');
+
+    // Physics (SI)
+    var g = 9.81, m1 = 1, m2 = 1, L1 = 1, L2 = 1;
+
+    // World framing (meters)
+    var world = { widthM: 4.2, topMarginM: 0.30, bottomMarginM: 0.30, rodsM: (L1 + L2) };
+    world.heightM = world.topMarginM + world.rodsM + world.bottomMarginM;
+
+    // Rendering (mild DPR cap keeps phones happy)
+    var dpr = Math.min(2, Math.max(1, window.devicePixelRatio || 1));
+    var pxPerMeter = 1, topPx = 0;
+
+    function resizeMain() {
+        var cssW = canvas.clientWidth || canvas.parentElement.clientWidth || 1200;
+        var pxW = Math.floor(cssW * dpr);
+        var pxPerM = pxW / world.widthM;
+        var rodsPx = (L1 + L2) * pxPerM;
+        var topP = Math.floor(world.topMarginM * pxPerM);
+        var bottomPx = Math.floor(world.bottomMarginM * pxPerM);
+        var pxH = Math.floor((pxW / world.widthM) * world.heightM);
+        canvas.width = pxW; canvas.height = pxH;
+        pxPerMeter = pxPerM; topPx = topP;
+    }
+    function resizeNeighbors() {
+        var cssW = nCanvas.clientWidth || 1200;
+        var pxW = Math.floor(cssW * dpr);
+        var pxPerM = pxW / world.widthM;
+        var rodsPx = (L1 + L2) * pxPerM;
+        var topP = Math.floor(world.topMarginM * pxPerM);
+        var bottomPx = Math.floor(world.bottomMarginM * pxPerM);
+        var pxH = Math.floor((pxW / world.widthM) * world.heightM);
+        nCanvas.width = pxW; nCanvas.height = pxH;
+    }
+    resizeMain(); resizeNeighbors();
+    window.addEventListener('resize', function () { resizeMain(); resizeNeighbors(); });
+
+    // Integrator timings
+    var timeScale = 0.2;
+    var dtFixed = 1 / 600;
+    var maxFrameAdvance = 0.050;
+
+    // Trail
+    var samples = [];
+    var samplePeriod = 1 / 240;
+    var trailSecs = 4.0;
+
+    // Helpers
+    function deg2rad(d) { return d * Math.PI / 180; }
+    function rad2deg(r) { return r * 180 / Math.PI; }
+
+    // Initial state from requested defaults; zero velocities
+    var state = [deg2rad(parseFloat(th1Slider.value)), deg2rad(parseFloat(th2Slider.value)), 0, 0];
+    var tSim = 0, accum = 0, lastSampleTSim = 0;
+
+    // Dynamics (equal lengths/masses)
+    function dynamicsInto(s, out) {
+        var th1 = s[0], th2 = s[1], w1 = s[2], w2 = s[3];
+        var delta = th1 - th2;
+        var denom = (2 * m1 + m2 - m2 * Math.cos(2 * delta));
+        out[0] = w1;
+        out[1] = w2;
+        out[2] = (
+            -g * (2 * m1 + m2) * Math.sin(th1)
+            - m2 * g * Math.sin(th1 - 2 * th2)
+            - 2 * Math.sin(delta) * m2 * (w2 * w2 * L2 + w1 * w1 * L1 * Math.cos(delta))
+        ) / (L1 * denom);
+        out[3] = (
+            2 * Math.sin(delta) * (
+                w1 * w1 * L1 * (m1 + m2) + g * (m1 + m2) * Math.cos(th1) + w2 * w2 * L2 * m2 * Math.cos(delta)
+            )
+        ) / (L2 * denom);
+    }
+
+    // Allocation-free RK4
+    var _k1 = new Float64Array(4), _k2 = new Float64Array(4), _k3 = new Float64Array(4), _k4 = new Float64Array(4), _tmp = new Float64Array(4);
+    function rk4StepInplace(s, h) {
+        dynamicsInto(s, _k1);
+        _tmp[0] = s[0] + 0.5 * h * _k1[0]; _tmp[1] = s[1] + 0.5 * h * _k1[1]; _tmp[2] = s[2] + 0.5 * h * _k1[2]; _tmp[3] = s[3] + 0.5 * h * _k1[3]; dynamicsInto(_tmp, _k2);
+        _tmp[0] = s[0] + 0.5 * h * _k2[0]; _tmp[1] = s[1] + 0.5 * h * _k2[1]; _tmp[2] = s[2] + 0.5 * h * _k2[2]; _tmp[3] = s[3] + 0.5 * h * _k2[3]; dynamicsInto(_tmp, _k3);
+        _tmp[0] = s[0] + h * _k3[0]; _tmp[1] = s[1] + h * _k3[1]; _tmp[2] = s[2] + h * _k3[2]; _tmp[3] = s[3] + h * _k3[3]; dynamicsInto(_tmp, _k4);
+        var sixth = h / 6;
+        s[0] += sixth * (_k1[0] + 2 * _k2[0] + 2 * _k3[0] + _k4[0]);
+        s[1] += sixth * (_k1[1] + 2 * _k2[1] + 2 * _k3[1] + _k4[1]);
+        s[2] += sixth * (_k1[2] + 2 * _k2[2] + 2 * _k3[2] + _k4[2]);
+        s[3] += sixth * (_k1[3] + 2 * _k2[3] + 2 * _k3[3] + _k4[3]);
+        return s;
+    }
+
+    function advanceSim(deltaRealSeconds) {
+        var adv = Math.min(maxFrameAdvance, deltaRealSeconds) * timeScale;
+        accum += adv;
+        while (accum >= dtFixed) {
+            rk4StepInplace(state, dtFixed);
+            tSim += dtFixed;
+            if (tSim - lastSampleTSim >= samplePeriod) {
+                samples.push({ t: tSim, th1: state[0], th2: state[1] });
+                lastSampleTSim = tSim;
+            }
+            trimTrail();
+            accum -= dtFixed;
+        }
+    }
+    function trimTrail() {
+        var cutoff = tSim - trailSecs;
+        while (samples.length && samples[0].t < cutoff) samples.shift();
+    }
+
+    // ---- CENTER: use canvas.width/2 (device pixels), not clientWidth ----
+    function computePositions(th1, th2) {
+        var cx = canvas.width / 2; // <-- fixed pivot for any pixel ratio
+        var cy = canvas.height / 3.13;
+        var x1 = cx + pxPerMeter * (L1 * Math.sin(th1));
+        var y1 = topPx + pxPerMeter * (L1 * Math.cos(th1));
+        var x2 = x1 + pxPerMeter * (L2 * Math.sin(th2));
+        var y2 = y1 + pxPerMeter * (L2 * Math.cos(th2));
+        return { x1, y1, x2, y2, cx, cy: topPx };
+    }
+
+    function drawMain() {
+        var w = canvas.width, h = canvas.height;
+        ctx.clearRect(0, 0, w, h);
+
+        // Trail
+        if (trailSecs > 0 && samples.length > 1) {
+            ctx.lineCap = 'round'; ctx.lineJoin = 'round'; ctx.lineWidth = 2;
+            for (var i = 1; i < samples.length; i++) {
+                var s0 = samples[i - 1], s1 = samples[i];
+                var p0 = computePositions(s0.th1, s0.th2);
+                var p1 = computePositions(s1.th1, s1.th2);
+                var a0 = Math.max(0, Math.min(1, 1 - (tSim - s0.t) / trailSecs));
+                var a1 = Math.max(0, Math.min(1, 1 - (tSim - s1.t) / trailSecs));
+                var alpha = 0.45 * (a0 + a1);
+                if (alpha <= 0) continue;
+                ctx.globalAlpha = alpha;
+                ctx.beginPath(); ctx.moveTo(p0.x2, p0.y2); ctx.lineTo(p1.x2, p1.y2);
+                ctx.strokeStyle = getComputedStyle(document.documentElement).getPropertyValue('--trail').trim();
+                ctx.stroke(); ctx.globalAlpha = 1;
+            }
+        }
+
+        // Rods + bobs
+        var p = computePositions(state[0], state[1]);
+
+        ctx.strokeStyle = getComputedStyle(document.documentElement).getPropertyValue('--upper').trim();
+        ctx.lineWidth = 4; ctx.beginPath(); ctx.moveTo(p.cx, p.cy); ctx.lineTo(p.x1, p.y1); ctx.stroke();
+        ctx.strokeStyle = getComputedStyle(document.documentElement).getPropertyValue('--lower').trim();
+
+        ctx.beginPath(); ctx.moveTo(p.x1, p.y1); ctx.lineTo(p.x2, p.y2); ctx.stroke();
+        ctx.fillStyle = '#fff'; ctx.beginPath(); ctx.arc(p.x1, p.y1, 6, 0, Math.PI * 2); ctx.fill();
+        ctx.beginPath(); ctx.arc(p.x2, p.y2, 7, 0, Math.PI * 2); ctx.fill();
+    }
+
+    // Neighbors grid (unchanged, still tasty)
+    var gridN = 10, nStates = [];
+    var nBase = [state[0], state[1], state[2], state[3]];
+    var spreadDeg = 4.0;
+    function initNeighbors() {
+        nStates.length = 0;
+        for (var r = 0; r < gridN; r++) {
+            for (var c = 0; c < gridN; c++) {
+                var u = (c / (gridN - 1)) * 2 - 1, v = (r / (gridN - 1)) * 2 - 1;
+                var th1 = nBase[0] + (u * spreadDeg) * Math.PI / 180;
+                var th2 = nBase[1] + (v * spreadDeg) * Math.PI / 180;
+                nStates.push([th1, th2, nBase[2], nBase[3]]);
+            }
+        }
+    }
+    initNeighbors();
+
+    function nStep(h) { for (var i = 0; i < nStates.length; i++) rk4StepInplace(nStates[i], h); }
+    var nAccum = 0;
+    function drawNeighbors() {
+        var w = nCanvas.width, h = nCanvas.height;
+        nCtx.clearRect(0, 0, w, h);
+        nCtx.save(); nCtx.translate(w / 2, h / 3.13);
+        nCtx.scale(210, 210);
+
+        nCtx.lineWidth = 0.03 * (L1 + L2); nCtx.strokeStyle = '#ffffff22';
+        nCtx.beginPath(); nCtx.moveTo(-(L1 + L2), 0); nCtx.lineTo((L1 + L2), 0);
+        nCtx.moveTo(0, -(L1 + L2)); nCtx.lineTo(0, (L1 + L2)); nCtx.stroke();
+
+        for (var i = 0; i < nStates.length; i++) {
+            var s = nStates[i];
+            var p1x = L1 * Math.sin(s[0]), p1y = L1 * Math.cos(s[0]);
+            var p2x = p1x + L2 * Math.sin(s[1]), p2y = p1y + L2 * Math.cos(s[1]);
+
+            nCtx.strokeStyle = '#69E7FFaa'; nCtx.lineWidth = 0.015 * (L1 + L2);
+            nCtx.beginPath(); nCtx.moveTo(0, 0); nCtx.lineTo(p1x, p1y); nCtx.stroke();
+            nCtx.strokeStyle = '#69ffccaa';
+            nCtx.beginPath(); nCtx.moveTo(p1x, p1y); nCtx.lineTo(p2x, p2y); nCtx.stroke();
+            nCtx.fillStyle = '#fff';
+            nCtx.beginPath(); nCtx.arc(p2x, p2y, 0.06 * (L1 + L2), 0, Math.PI * 2); nCtx.fill();
+        }
+        nCtx.restore();
+    }
+
+    // Animation
+    var lastRAF = performance.now();
+    function tick(now) {
+        var dt = Math.max(0, (now - lastRAF) / 1000); lastRAF = now;
+        advanceSim(dt); drawMain();
+
+        var adv = Math.min(maxFrameAdvance, dt) * timeScale;
+        nAccum += adv; while (nAccum >= dtFixed) { nStep(dtFixed); nAccum -= dtFixed; }
+        drawNeighbors();
+
+        requestAnimationFrame(tick);
+    }
+    requestAnimationFrame(tick);
+
+    // ----- DIAL BEHAVIOR: live readout, commit on release -----
+    function setOut(el, val, suffix) { el.textContent = val.toFixed(suffix === '°' ? 1 : 2) + suffix; }
+    function resetTrail() { samples.length = 0; lastSampleTSim = tSim; }
+    function resetNeighborsBase() { nBase[0] = state[0]; nBase[1] = state[1]; nBase[2] = state[2]; nBase[3] = state[3]; initNeighbors(); }
+
+    // Live readout only (no physics change)
+    th1Slider.addEventListener('input', function () { setOut(th1Out, parseFloat(th1Slider.value), '°'); });
+    th2Slider.addEventListener('input', function () { setOut(th2Out, parseFloat(th2Slider.value), '°'); });
+
+    // Commit on release/change: set angles, zero velocities, restart sim
+    function commitAnglesFromSliders() {
+        state[0] = deg2rad(parseFloat(th1Slider.value));
+        state[1] = deg2rad(parseFloat(th2Slider.value));
+        state[2] = 0; state[3] = 0;
+        tSim = 0; accum = 0; resetTrail(); resetNeighborsBase();
+    }
+    th1Slider.addEventListener('change', commitAnglesFromSliders);
+    th2Slider.addEventListener('change', commitAnglesFromSliders);
+
+    // Other controls (still live)
+    speedSlider.addEventListener('input', function () { timeScale = parseFloat(speedSlider.value); speedOut.textContent = timeScale.toFixed(1) + '×'; });
+    trailSlider.addEventListener('input', function () { trailSecs = parseFloat(trailSlider.value); trailOut.textContent = trailSecs.toFixed(2) + ' s'; });
+
+    // Initialize readouts
+    setOut(th1Out, parseFloat(th1Slider.value), '°');
+    setOut(th2Out, parseFloat(th2Slider.value), '°');
+    speedOut.textContent = parseFloat(speedSlider.value).toFixed(1) + '×';
+    trailOut.textContent = parseFloat(trailSlider.value).toFixed(2) + ' s';
+</script>

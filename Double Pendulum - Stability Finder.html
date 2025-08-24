@@ -1,0 +1,718 @@
+<style>
+    :root {
+        --bg: #000000;
+        --upper: #69E7FF;
+        /* upper pendulum */
+        --lower: #69ffcc;
+        /* lower pendulum */
+        --trail: #E7FF69;
+        /* trail */
+        --accent: #CC69FF;
+        /* extra UI accent */
+        --text: #E7FF69;
+        --text-dim: #bfe79d;
+    }
+
+    .dp-wrap {
+        font-family: system-ui, -apple-system, Segoe UI, Roboto, Helvetica, Arial, "Apple Color Emoji", "Segoe UI Emoji";
+        color: var(--text);
+        background: var(--bg);
+        overflow-x: hidden;
+        /* allow 100vw breakout without scrollbar */
+    }
+
+    .dp-panel {
+        padding: 0;
+        border: 0;
+        background: transparent;
+    }
+
+    .dp-title {
+        font-weight: 300;
+        margin: 0.25rem 0 0.75rem 0;
+        text-align: center;
+        background: linear-gradient(90deg, var(--upper), var(--lower), var(--trail), var(--accent));
+        -webkit-background-clip: text;
+        background-clip: text;
+        color: transparent;
+    }
+
+    /* Layout: canvas full-bleed strip; controls in normal flow below */
+    .dp-canvas-box {
+        position: relative;
+        width: 100vw;
+        /* full viewport width */
+        margin-left: 50%;
+        /* center the 100vw strip within any column */
+        transform: translateX(-50%);
+        /* …by shifting back half its width */
+        background: var(--bg);
+    }
+
+    /* We no longer use the padding-top square hack */
+    .dp-canvas {
+        display: block;
+        width: 100%;
+        height: auto;
+        /* JS sets an explicit pixel height to preserve aspect */
+        background: var(--bg);
+        border-radius: 12px;
+        box-shadow: 0 0 24px #000 inset, 0 0 40px #000;
+    }
+
+    .dp-ctrls {
+        max-width: 880px;
+        margin: 0.75rem auto;
+        padding: 0.75rem;
+        border: 1px solid #CC69FFFF;
+        border-radius: 12px;
+        box-shadow: 0 6px 24px #0008, 0 0 30px #CC69FF14 inset;
+        background: radial-gradient(120% 100% at 0% 0%, #69E7FF12 0%, #0000 55%), radial-gradient(120% 100% at 100% 100%, #CC69FF18 0%, #0000 55%), #050505;
+    }
+
+    .dp-ctrl {
+        margin-bottom: 0.75rem;
+    }
+
+    .dp-ctrl label {
+        display: flex;
+        justify-content: space-between;
+        align-items: baseline;
+        font-size: 0.95rem;
+        margin-bottom: 0.25rem;
+        color: var(--text);
+    }
+
+    .dp-readout {
+        font-variant-numeric: tabular-nums;
+        font-weight: 700;
+        color: var(--trail);
+    }
+
+    /*
+         * Angle map (θ₁ vs θ₂) styles
+         * These classes provide a second, square viewport beneath the main
+         * pendulum simulation.  The map shows the trajectory of the two
+         * pendulum angles over time on a −π..+π × −π..+π domain.  An
+         * optional image can be uploaded underneath the plot as an
+         * underlay.  Axis labels are positioned in the corners.
+         */
+    .dp-angle-toolbar {
+        display: flex;
+        gap: 0.5rem;
+        align-items: center;
+        flex-wrap: wrap;
+        margin: 0.75rem auto;
+        max-width: 880px;
+        padding: 0 0.5rem;
+    }
+
+    .dp-angle-btn,
+    .dp-angle-file-label {
+        cursor: pointer;
+        border: 1px solid #E7FF69;
+        border-radius: 12px;
+        padding: 0.35rem 0.6rem;
+        color: var(--text);
+        font-size: 0.9rem;
+    }
+
+    .dp-angle-btn:hover,
+    .dp-angle-file-label:hover {
+        box-shadow: 0 0 0 2px #ffffff22, 0 0 16px #69E7FF33;
+    }
+
+    .dp-angle-file-input {
+        display: none;
+    }
+
+    .dp-angle-dim {
+        color: var(--text-dim);
+        font-size: 0.9rem;
+    }
+
+    .dp-angle-box {
+        position: relative;
+        width: 100vw;
+        margin-left: 50%;
+        transform: translateX(-50%);
+        aspect-ratio: 1 / 1;
+        background: var(--bg);
+        border: 1px solid #CC69FF;
+        border-radius: 12px;
+        box-shadow: 0 0 24px #000 inset, 0 0 40px #000;
+        overflow: hidden;
+    }
+
+    .dp-angle-img {
+        position: absolute;
+        inset: 0;
+        width: 100%;
+        height: 100%;
+        object-fit: cover;
+        z-index: 0;
+    }
+
+    .dp-angle-canvas {
+        position: absolute;
+        inset: 0;
+        width: 100%;
+        height: 100%;
+        display: block;
+        z-index: 1;
+        pointer-events: none;
+    }
+
+    .dp-angle-label {
+        position: absolute;
+        font-size: 14px;
+        font-weight: bold;
+        /* Use the dimmed text colour from the root palette rather than a hardcoded
+               value so that the axis labels match the rest of the UI.  If the user
+               prefers a different colour, adjust the --text-dim variable at the top
+               of the stylesheet. */
+        color: var(--text);
+        opacity: 0.9;
+        text-shadow: 0 1px 1px #000;
+        z-index: 2;
+        pointer-events: none;
+    }
+
+    .dp-angle-label.xr {
+        right: 0.4rem;
+        bottom: 0.35rem;
+    }
+
+    .dp-angle-label.xl {
+        left: 0.4rem;
+        bottom: 0.35rem;
+    }
+
+    .dp-angle-label.yt {
+        left: 0.4rem;
+        top: 0.35rem;
+    }
+
+    .dp-angle-label.yb {
+        left: 0.4rem;
+        bottom: 1.6rem;
+    }
+
+    .dp-angle-hud {
+        position: absolute;
+        inset: auto 0 0 0;
+        padding: 0.45rem 0.65rem;
+        background: linear-gradient(180deg, #00000040, #00000099);
+        border-top: 1px solid #ffffff1a;
+        font-size: 0.9rem;
+        color: var(--text-dim);
+        display: flex;
+        justify-content: space-between;
+        gap: 0.5rem;
+        z-index: 3;
+        pointer-events: none;
+    }
+
+    /* Gradient dials (range inputs) */
+    .dp-ctrl input[type="range"] {
+        width: 100%;
+        background: transparent;
+    }
+
+    /* WebKit */
+    .dp-ctrl input[type="range"] {
+        -webkit-appearance: none;
+        width: 100%;
+        height: 10px;
+        border-radius: 999px;
+        background: linear-gradient(90deg, var(--upper), var(--lower), var(--trail), var(--accent));
+        box-shadow: inset 0 0 0 1px #ffffff22, 0 0 14px #CC69FF33
+    }
+
+    .dp-ctrl input[type="range"]::-webkit-slider-thumb {
+        -webkit-appearance: none;
+        width: 30px;
+        height: 30px;
+        border-radius: 50%;
+        border: 2px solid #CC69FFaa;
+        background: radial-gradient(circle at 30% 30%, #ffffffaa, #ffffff00 55%), radial-gradient(circle at 70% 70%, #ffffff99, #ffffff00 55%), var(--accent)
+    }
+</style>
+</head>
+
+<body>
+    <div class="dp-wrap">
+        <div class="dp-panel" id="dp-sim-panel">
+            <h4 class="dp-title">Double Pendulum Stability Finder</h4>
+
+            <!-- Full-bleed render strip -->
+            <div class="dp-canvas-box">
+                <canvas id="dp-canvas" class="dp-canvas" aria-label="Double pendulum canvas"></canvas>
+            </div>
+            <!-- Angle map viewport: shows θ₁ vs θ₂ in −π..+π → 0..1 space -->
+            <div class="dp-angle-box" id="dp-angle-box">
+                <!--
+                  The underlay image for the angle map.  Leave the src empty by default so no
+                  alternate text is rendered; you can replace the empty string in the script's
+                  DEFAULT_MAP_SRC variable with the URL of a default image if desired.
+                -->
+                <img class="dp-angle-img" id="dp-angle-img" alt="" />
+                <canvas class="dp-angle-canvas" id="dp-angle-canvas"></canvas>
+                <div class="dp-angle-hud"><span id="dp-angle-readout">Click to set θ₁ (X), θ₂ (Y)</span></div>
+            </div>
+            <!-- Angle map toolbar -->
+            <div class="dp-angle-toolbar">
+                <label class="dp-angle-file-label"><input class="dp-angle-file-input" type="file"
+                        accept="image/*" />Upload map image…</label>
+                <span class="dp-angle-dim" id="dp-angle-img-info"></span>
+            </div>
+            <!-- Compact controls, no descriptive paragraphs -->
+            <div class="dp-ctrls">
+                <div class="dp-ctrl">
+                    <label>
+                        θ₁ upper angle
+                        <span class="dp-readout"><span id="dp-theta1-out">73.7/span>°</span>
+                    </label>
+                    <input id="dp-theta1" type="range" min="-180" max="180" step="0.1" value="73.7" />
+                </div>
+                <div class="dp-ctrl">
+                    <label>
+                        θ₂ lower angle
+                        <span class="dp-readout"><span id="dp-theta2-out">-137.3</span>°</span>
+                    </label>
+                    <input id="dp-theta2" type="range" min="-180" max="180" step="0.1" value="-137.3" />
+                </div>
+                <div class="dp-ctrl">
+                    <label>
+                        Speed
+                        <span class="dp-readout"><span id="dp-speed-out">1.00</span>×</span>
+                    </label>
+                    <input id="dp-speed" type="range" min="0.10" max="10.00" step="0.05" value="1.00" />
+                </div>
+                <div class="dp-ctrl">
+                    <label>
+                        Trail length
+                        <span class="dp-readout"><span id="dp-trail-out">7.0</span>s</span>
+                    </label>
+                    <input id="dp-trail" type="range" min="0.0" max="20.0" step="0.5" value="7.0" />
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <script>
+        (function () {
+            // Elements
+            var canvas = document.getElementById('dp-canvas');
+            var ctx = canvas.getContext('2d');
+
+            var slider1 = document.getElementById('dp-theta1');
+            var slider2 = document.getElementById('dp-theta2');
+            var out1 = document.getElementById('dp-theta1-out');
+            var out2 = document.getElementById('dp-theta2-out');
+
+            var speedSlider = document.getElementById('dp-speed');
+            var speedOut = document.getElementById('dp-speed-out');
+
+            var trailSlider = document.getElementById('dp-trail');
+            var trailOut = document.getElementById('dp-trail-out');
+
+            // Physics (SI)
+            var g = 9.81, m1 = 1, m2 = 1, L1 = 1, L2 = 1;
+
+            // World framing (meters):
+            // Horizontal: slightly wider than ±2 m (total 4) so the rods/bobs fully fit at extremes.
+            var world = {
+                widthM: 4.2,                     // 4 + 0.2 margin
+                topMarginM: 0.30,
+                bottomMarginM: 0.30,
+                rodsM: (L1 + L2)                 // 2.0
+            };
+            world.heightM = world.topMarginM + world.rodsM + world.bottomMarginM; // 2.60 m
+
+            // Drawing scale (computed on resize)
+            var pxPerMeter = 120; // placeholder; updated by resize()
+            var topPx = 0;        // pixel y of pivot; updated by resize()
+
+            // State: [theta1, theta2, omega1, omega2]
+            var state = [deg2rad(+slider1.value), deg2rad(+slider2.value), 0, 0];
+
+            // Timekeeping
+            var timeScale = +speedSlider.value;     // × real time
+            var dtFixed = 1 / 600;                  // RK4 micro-step (sim s)
+            var maxFrameAdvance = 0.05;             // clamp big frame hitches (real s)
+            var accum = 0;                          // queued sim time (s)
+            var prevT = performance.now() * 1e-3;   // wall-clock seconds
+            var tSim = 0;                           // simulated time (s)
+
+            // Trail samples
+            var trailSecs = +trailSlider.value;     // how many simulated seconds to keep
+            var samples = [];                       // {t, th1, th2} list
+            var samplePeriod = 1 / 240;             // ~4.17 ms of sim time per sample
+            var lastSampleTSim = -1e9;
+
+            // HiDPI & responsive canvas
+            var dpr = Math.max(1, window.devicePixelRatio || 1);
+            var box = canvas.parentElement; // .dp-canvas-box (set to 100vw)
+
+            function resize() {
+                // Use the rendered strip width (100vw) as canvas width
+                var rect = box.getBoundingClientRect();
+                var w = Math.max(2, Math.floor(rect.width));
+
+                // Scale in px/m so that world.widthM spans the full canvas width
+                pxPerMeter = w / world.widthM;
+
+                // Compute pixel height from world height (auto aspect ratio)
+                var h = Math.max(2, Math.round(pxPerMeter * world.heightM));
+
+                // Set device pixels for crisp rendering
+                canvas.width = Math.floor(w * dpr);
+                canvas.height = Math.floor(h * dpr);
+                canvas.style.width = w + 'px';
+                canvas.style.height = h + 'px';
+                ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+
+                // Pixel y of the pivot from the top
+                topPx = Math.round(pxPerMeter * world.topMarginM);
+
+                drawCurrent();
+            }
+            if ('ResizeObserver' in window) new ResizeObserver(resize).observe(box);
+            else { window.addEventListener('resize', resize); setTimeout(resize, 0); }
+
+            function deg2rad(d) { return d * Math.PI / 180; }
+            function rad2deg(r) { return r * 180 / Math.PI; }
+
+            function setFromSlidersPreview() {
+                state[0] = deg2rad(+slider1.value);
+                state[1] = deg2rad(+slider2.value);
+                state[2] = 0; state[3] = 0;
+                out1.textContent = (+slider1.value).toFixed(1);
+                out2.textContent = (+slider2.value).toFixed(1);
+                accum = 0; samples.length = 0; lastSampleTSim = tSim;
+                drawCurrent();
+            }
+            function startFromSliders() {
+                state[0] = deg2rad(+slider1.value);
+                state[1] = deg2rad(+slider2.value);
+                state[2] = 0; state[3] = 0;
+                samples.length = 0; lastSampleTSim = tSim; accum = 0;
+                prevT = performance.now() * 1e-3;
+            }
+            slider1.addEventListener('input', setFromSlidersPreview);
+            slider2.addEventListener('input', setFromSlidersPreview);
+            ['change', 'pointerup', 'mouseup', 'touchend'].forEach(function (evt) {
+                slider1.addEventListener(evt, startFromSliders, { passive: true });
+                slider2.addEventListener(evt, startFromSliders, { passive: true });
+            });
+
+            speedSlider.addEventListener('input', function () {
+                timeScale = +speedSlider.value; speedOut.textContent = timeScale.toFixed(2);
+            });
+            trailSlider.addEventListener('input', function () {
+                trailSecs = +trailSlider.value; trailOut.textContent = trailSecs.toFixed(1);
+                trimTrail();
+            });
+
+            // Dynamics (equal lengths/masses)
+            function dynamics(s) {
+                var th1 = s[0], th2 = s[1], w1 = s[2], w2 = s[3];
+                var delta = th1 - th2;
+                var denom = (2 * m1 + m2 - m2 * Math.cos(2 * delta));
+                var th1dot = w1, th2dot = w2;
+
+                var w1dot = (
+                    -g * (2 * m1 + m2) * Math.sin(th1)
+                    - m2 * g * Math.sin(th1 - 2 * th2)
+                    - 2 * Math.sin(delta) * m2 * (w2 * w2 * L2 + w1 * w1 * L1 * Math.cos(delta))
+                ) / (L1 * denom);
+
+                var w2dot = (
+                    2 * Math.sin(delta) * (
+                        w1 * w1 * L1 * (m1 + m2)
+                        + g * (m1 + m2) * Math.cos(th1)
+                        + w2 * w2 * L2 * m2 * Math.cos(delta)
+                    )
+                ) / (L2 * denom);
+
+                return [th1dot, th2dot, w1dot, w2dot];
+            }
+
+            function rk4Step(s, h) {
+                var k1 = dynamics(s);
+                var s2 = [s[0] + 0.5 * h * k1[0], s[1] + 0.5 * h * k1[1], s[2] + 0.5 * h * k1[2], s[3] + 0.5 * h * k1[3]];
+                var k2 = dynamics(s2);
+                var s3 = [s[0] + 0.5 * h * k2[0], s[1] + 0.5 * h * k2[1], s[2] + 0.5 * h * k2[2], s[3] + 0.5 * h * k2[3]];
+                var k3 = dynamics(s3);
+                var s4 = [s[0] + h * k3[0], s[1] + h * k3[1], s[2] + h * k3[2], s[3] + h * k3[3]];
+                var k4 = dynamics(s4);
+                return [
+                    s[0] + (h / 6) * (k1[0] + 2 * k2[0] + 2 * k3[0] + k4[0]),
+                    s[1] + (h / 6) * (k1[1] + 2 * k2[1] + 2 * k3[1] + k4[1]),
+                    s[2] + (h / 6) * (k1[2] + 2 * k3[2] + 2 * k2[2] + k4[2]),
+                    s[3] + (h / 6) * (k1[3] + 2 * k3[3] + 2 * k2[3] + k4[3])
+                ];
+            }
+
+            function advanceSim(deltaRealSeconds) {
+                var adv = Math.min(maxFrameAdvance, deltaRealSeconds) * timeScale;
+                accum += adv;
+                while (accum >= dtFixed) {
+                    state = rk4Step(state, dtFixed);
+                    tSim += dtFixed;
+
+                    if (tSim - lastSampleTSim >= samplePeriod) {
+                        samples.push({ t: tSim, th1: state[0], th2: state[1] });
+                        lastSampleTSim = tSim;
+                    }
+                    trimTrail();
+                    accum -= dtFixed;
+                }
+            }
+
+            function trimTrail() {
+                var cutoff = tSim - trailSecs;
+                while (samples.length && samples[0].t < cutoff) samples.shift();
+            }
+
+            function computePositions(th1, th2) {
+                var cx = canvas.clientWidth / 2;
+                var x1 = cx + pxPerMeter * (L1 * Math.sin(th1));
+                var y1 = topPx + pxPerMeter * (L1 * Math.cos(th1));
+                var x2 = x1 + pxPerMeter * (L2 * Math.sin(th2));
+                var y2 = y1 + pxPerMeter * (L2 * Math.cos(th2));
+                return { x1: x1, y1: y1, x2: x2, y2: y2, cx: cx };
+            }
+
+            function drawBob(x, y, r, fill) {
+                ctx.beginPath(); ctx.arc(x, y, r, 0, Math.PI * 2);
+                ctx.fillStyle = fill; ctx.fill();
+                ctx.lineWidth = 2; ctx.strokeStyle = '#000'; ctx.stroke();
+            }
+
+            function drawCurrent() {
+                var w = canvas.clientWidth, h = canvas.clientHeight;
+                ctx.clearRect(0, 0, w, h);
+
+                // ---- Trail behind rods/bobs ----
+                if (trailSecs > 0 && samples.length > 1) {
+                    ctx.lineCap = 'round'; ctx.lineJoin = 'round'; ctx.lineWidth = 2;
+                    for (var i = 1; i < samples.length; i++) {
+                        var s0 = samples[i - 1], s1 = samples[i];
+                        var p0 = computePositions(s0.th1, s0.th2);
+                        var p1 = computePositions(s1.th1, s1.th2);
+                        var age0 = tSim - s0.t, age1 = tSim - s1.t;
+                        var a0 = Math.max(0, Math.min(1, 1 - age0 / trailSecs));
+                        var a1 = Math.max(0, Math.min(1, 1 - age1 / trailSecs));
+                        var alpha = 0.9 * 0.5 * (a0 + a1);
+                        if (alpha <= 0) continue;
+                        ctx.globalAlpha = alpha;
+                        ctx.strokeStyle = '#E7FF69'; /* trail color */
+                        ctx.beginPath();
+                        ctx.moveTo(p0.x2, p0.y2);
+                        ctx.lineTo(p1.x2, p1.y2);
+                        ctx.stroke();
+                    }
+                    ctx.globalAlpha = 1.0;
+                }
+
+                // ---- Current pose ----
+                var th1 = state[0], th2 = state[1];
+                var pos = computePositions(th1, th2);
+
+                // Rods
+                ctx.lineCap = 'round'; ctx.lineJoin = 'round';
+                ctx.beginPath(); ctx.moveTo(pos.cx, topPx); ctx.lineTo(pos.x1, pos.y1);
+                ctx.lineWidth = 4; ctx.strokeStyle = '#69E7FF'; /* upper rod */
+                ctx.stroke();
+
+                ctx.beginPath(); ctx.moveTo(pos.x1, pos.y1); ctx.lineTo(pos.x2, pos.y2);
+                ctx.lineWidth = 4; ctx.strokeStyle = '#69ffcc'; /* lower rod */
+                ctx.stroke();
+
+                // Bobs + pivot
+                drawBob(pos.cx, topPx, 10, '#69E7FF');   /* pivot point */
+                drawBob(pos.x1, pos.y1, 10, '#69ffcc'); /* upper bob */
+                drawBob(pos.x2, pos.y2, 10, '#FF69E7'); /* lower bob */
+            }
+
+            function tick() {
+                var now = performance.now() * 1e-3;
+                var realDt = now - prevT;
+                prevT = now;
+                advanceSim(realDt);
+                drawCurrent();
+                // expose current state (angles) globally so the angle map can read it
+                window.dpAngles = state;
+                requestAnimationFrame(tick);
+            }
+
+            // Boot
+            resize();
+            setFromSlidersPreview();
+            requestAnimationFrame(tick);
+        })();
+    </script>
+
+    <!-- Angle map script: draws θ₁ vs θ₂ map with trail and enables image upload -->
+    <script>
+        (function () {
+            // Elements
+            const angleBox = document.getElementById('dp-angle-box');
+            const angleCanvas = document.getElementById('dp-angle-canvas');
+            const angleCtx = angleCanvas.getContext('2d');
+            const angleImg = document.getElementById('dp-angle-img');
+            const fileInput = document.querySelector('.dp-angle-file-input');
+            const resetBtn = document.getElementById('dp-angle-reset-btn');
+            const imgInfo = document.getElementById('dp-angle-img-info');
+            const readout = document.getElementById('dp-angle-readout');
+
+            // Placeholder default image; replace this empty string with your own URL if desired
+            const DEFAULT_MAP_URL = 'https://biblereadingforadhd.com/wp-content/uploads/fractal-underlay-Copy-2-Copy.png';
+            angleImg.src = DEFAULT_MAP_URL;
+
+            // Tail of angle trajectory
+            let angleCrossTail = [];
+            const MAX_ANGLE_TAIL = 800;
+
+            function fitCanvas() {
+                const dpr = Math.max(1, window.devicePixelRatio || 1);
+                const rect = angleBox.getBoundingClientRect();
+                const W = Math.max(1, Math.floor(rect.width * dpr));
+                const H = Math.max(1, Math.floor(rect.height * dpr));
+                if (angleCanvas.width !== W || angleCanvas.height !== H) {
+                    angleCanvas.width = W;
+                    angleCanvas.height = H;
+                }
+                angleCanvas.style.width = rect.width + 'px';
+                angleCanvas.style.height = rect.height + 'px';
+            }
+
+            // Draw the angle map.  If pushTail is true, the current point is appended
+            // to the tail; if false, the tail is reused without adding a new point.
+            function drawAngleMap(pushTail) {
+                const dpr = Math.max(1, window.devicePixelRatio || 1);
+                const W = angleCanvas.width;
+                const H = angleCanvas.height;
+                angleCtx.setTransform(1, 0, 0, 1, 0, 0);
+                angleCtx.clearRect(0, 0, W, H);
+
+                // Acquire current angles.  window.dpAngles is updated by the
+                // pendulum simulation loop.  Default to zero if absent.
+                let th1 = 0, th2 = 0;
+                const a = window.dpAngles;
+                if (Array.isArray(a)) {
+                    th1 = a[0] || 0;
+                    th2 = a[1] || 0;
+                }
+                // Map angles from −π..+π to 0..W/H; vertical axis inverted
+                const px = ((th1 + Math.PI) / (2 * Math.PI)) * W;
+                const py = ((Math.PI - th2) / (2 * Math.PI)) * H;
+
+                // Update HUD readout
+                if (readout) {
+                    readout.textContent = `θ₁=${th1.toFixed(3)} rad, θ₂=${th2.toFixed(3)} rad`;
+                }
+
+                // Append to tail if requested
+                if (pushTail) {
+                    angleCrossTail.push([px, py]);
+                    if (angleCrossTail.length > MAX_ANGLE_TAIL) angleCrossTail.shift();
+                }
+
+                // Draw trail
+                angleCtx.lineCap = 'round';
+                angleCtx.lineWidth = 2 * dpr;
+                // Use CSS variable --trail for color fallback to yellowish
+                const trailColor = getComputedStyle(document.documentElement).getPropertyValue('--bg').trim() || '#CC69FF';
+                angleCtx.strokeStyle = trailColor;
+                angleCtx.beginPath();
+                for (let i = 0; i < angleCrossTail.length; i++) {
+                    const [tx, ty] = angleCrossTail[i];
+                    if (i === 0) {
+                        angleCtx.moveTo(tx, ty);
+                    } else {
+                        const [prevX, prevY] = angleCrossTail[i - 1];
+                        // Break the line if wrapping around the domain: if the jump in
+                        // either axis is more than half the width/height, start a new subpath
+                        if (Math.abs(tx - prevX) > W * 0.5 || Math.abs(ty - prevY) > H * 0.5) {
+                            angleCtx.moveTo(tx, ty);
+                        } else {
+                            angleCtx.lineTo(tx, ty);
+                        }
+                    }
+                }
+                angleCtx.stroke();
+
+                // Draw crosshairs
+                angleCtx.strokeStyle = '#ffffffaa';
+                angleCtx.lineWidth = 1 * dpr;
+                angleCtx.beginPath();
+                angleCtx.moveTo(px, 0);
+                angleCtx.lineTo(px, H);
+                angleCtx.moveTo(0, py);
+                angleCtx.lineTo(W, py);
+                angleCtx.stroke();
+
+                // Border
+                angleCtx.strokeStyle = '#CC69FFFF';
+                angleCtx.strokeRect(0.5 * dpr, 0.5 * dpr, W - 1 * dpr, H - 1 * dpr);
+            }
+
+            // Resize observer to keep the canvas crisp on resize
+            if ('ResizeObserver' in window) {
+                new ResizeObserver(() => { fitCanvas(); drawAngleMap(false); }).observe(angleBox);
+            } else {
+                window.addEventListener('resize', () => { fitCanvas(); drawAngleMap(false); });
+            }
+
+            // Click on map → seed new angles by updating sliders.  This will
+            // trigger the pendulum’s event listeners to update the simulation state.
+            angleBox.addEventListener('click', (e) => {
+                const rect = angleBox.getBoundingClientRect();
+                const x = (e.clientX - rect.left) / rect.width;
+                const y = (e.clientY - rect.top) / rect.height;
+                const a1 = (x * 2 * Math.PI) - Math.PI;
+                const a2 = (1 - y) * 2 * Math.PI - Math.PI;
+                const deg1 = a1 * 180 / Math.PI;
+                const deg2 = a2 * 180 / Math.PI;
+                const s1 = document.getElementById('dp-theta1');
+                const s2 = document.getElementById('dp-theta2');
+                if (s1 && s2) {
+                    s1.value = deg1;
+                    s2.value = deg2;
+                    // Fire events to mimic user interaction
+                    s1.dispatchEvent(new Event('input'));
+                    s2.dispatchEvent(new Event('input'));
+                    s1.dispatchEvent(new Event('change'));
+                    s2.dispatchEvent(new Event('change'));
+                }
+            });
+
+            // File upload: overlay a user-provided image under the map
+            fileInput.addEventListener('change', () => {
+                const f = fileInput.files && fileInput.files[0];
+                if (!f) return;
+                const url = URL.createObjectURL(f);
+                angleImg.onload = () => {
+                    URL.revokeObjectURL(url);
+                    imgInfo.textContent = `${f.name} (${Math.round(f.size / 1024)} kB)`;
+                };
+                angleImg.src = url;
+            });
+
+
+            // Kick off
+            fitCanvas();
+            // First draw without pushing to tail to initialize view
+            drawAngleMap(false);
+
+            // Animation loop: draw map continuously
+            function loop() {
+                requestAnimationFrame(loop);
+                drawAngleMap(true);
+            }
+            requestAnimationFrame(loop);
+        })();
+    </script>

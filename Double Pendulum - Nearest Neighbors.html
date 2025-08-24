@@ -1,0 +1,393 @@
+﻿<div id="dp-wrap"
+    style="--c-bg:#000;--c-rod1:#69E7FF;--c-rod2:#69ffcc;--c-trail:#E7FF69;--c-accent:#CC69FF;--c-grid:#1a1a1a;--c-label:#9aa0a6; font-family:system-ui,-apple-system,Segoe UI,Roboto,Ubuntu,Helvetica,Arial,sans-serif;">
+    <style>
+        #dp-wrap {
+            background: var(--c-bg);
+            color: #fff;
+            padding: 8px 8px 16px;
+            box-sizing: border-box
+        }
+
+        #dp-topbar {
+            display: flex;
+            gap: 12px;
+            align-items: center;
+            justify-content: space-between;
+            margin-bottom: 8px;
+            flex-wrap: wrap
+        }
+
+        .dp-group {
+            display: flex;
+            align-items: center;
+            gap: 8px
+        }
+
+        .dp-toggle {
+            appearance: none;
+            width: 50px;
+            height: 28px;
+            border-radius: 999px;
+            position: relative;
+            background: #333;
+            outline: none;
+            cursor: pointer;
+            transition: .2s
+        }
+
+        .dp-toggle:checked {
+            background: var(--c-accent)
+        }
+
+        .dp-toggle:before {
+            content: "";
+            position: absolute;
+            width: 22px;
+            height: 22px;
+            border-radius: 50%;
+            background: #fff;
+            top: 3px;
+            left: 3px;
+            transition: .2s
+        }
+
+        .dp-toggle:checked:before {
+            left: 25px
+        }
+
+        .dp-chip {
+            font-size: 12px;
+            padding: 4px 8px;
+            border-radius: 999px;
+            background: #121212;
+            border: 1px solid #2a2a2a
+        }
+
+        #dp-sliders {
+            display: grid;
+            grid-template-columns: 1fr;
+            gap: 6px;
+            width: 100%
+        }
+
+        @media (min-width:540px) {
+            #dp-sliders {
+                grid-template-columns: 1fr 1fr
+            }
+        }
+
+        .dp-row {
+            display: flex;
+            align-items: center;
+            gap: 10px
+        }
+
+        .dp-row label {
+            min-width: 72px;
+            font-size: 12px;
+            color: #cbd5e1
+        }
+
+        .dp-row input[type=range] {
+            flex: 1
+        }
+
+        .dp-note {
+            font-size: 12px;
+            color: #cbd5e1;
+            opacity: .85
+        }
+
+        canvas {
+            display: block;
+            width: 100%;
+            background: transparent;
+            border-radius: 12px
+        }
+
+        #topCanvas {
+            aspect-ratio: 16/9;
+            background: #000
+        }
+
+        #gridCanvas {
+            margin-top: 10px;
+            aspect-ratio: 1/1;
+            background: #000
+        }
+    </style>
+
+    <div id="dp-topbar">
+        <div class="dp-group"><span class="dp-chip">Double Pendulum — 9×9 offset grid</span></div>
+        <div class="dp-group">
+            <label style="display:flex;align-items:center;gap:8px">
+                <input id="trailTop" class="dp-toggle" type="checkbox" checked>
+                <span class="dp-note">Top trail</span>
+            </label>
+            <label style="display:flex;align-items:center;gap:8px">
+                <input id="mirrorTrail" class="dp-toggle" type="checkbox">
+                <span class="dp-note">Apply top trail to grid</span>
+            </label>
+        </div>
+    </div>
+
+    <div id="dp-sliders">
+        <div class="dp-row">
+            <label>θ₁ init (°)</label>
+            <input id="theta1" type="range" min="-180" max="180" step="0.1" value="73.7">
+            <span id="theta1v" class="dp-note">73.7°</span>
+        </div>
+        <div class="dp-row">
+            <label>θ₂ init (°)</label>
+            <input id="theta2" type="range" min="-180" max="180" step="0.1" value="137.3">
+            <span id="theta2v" class="dp-note">137.3°</span>
+        </div>
+    </div>
+
+    <canvas id="topCanvas"></canvas>
+    <canvas id="gridCanvas"></canvas>
+
+    <script>
+        (function () {
+            const DPR = Math.max(1, Math.min(window.devicePixelRatio || 1, 2));
+            const TAU = Math.PI * 2, DEG = Math.PI / 180;
+
+            function setCanvasSize(cv, cssW, cssH) {
+                cv.style.width = cssW + "px"; cv.style.height = cssH + "px";
+                cv.width = Math.round(cssW * DPR); cv.height = Math.round(cssH * DPR);
+                const ctx = cv.getContext('2d'); ctx.setTransform(DPR, 0, 0, DPR, 0, 0); return ctx;
+            }
+
+            const wrap = document.getElementById('dp-wrap');
+            const topCanvas = document.getElementById('topCanvas');
+            const gridCanvas = document.getElementById('gridCanvas');
+            const ui = {
+                t1: document.getElementById('theta1'),
+                t2: document.getElementById('theta2'),
+                t1v: document.getElementById('theta1v'),
+                t2v: document.getElementById('theta2v'),
+                trailTop: document.getElementById('trailTop'),
+                mirrorTrail: document.getElementById('mirrorTrail'),
+            };
+
+            // Physics (angles measured from global down)
+            const g = 9.81, m1 = 1, m2 = 1, L1 = 1, L2 = 1;
+            function deriv(s) {
+                const s12 = Math.sin(s.t1 - s.t2), c12 = Math.cos(s.t1 - s.t2);
+                const den = (2 * m1 + m2 - m2 * Math.cos(2 * s.t1 - 2 * s.t2));
+                const dw1 = (-g * (2 * m1 + m2) * Math.sin(s.t1) - m2 * g * Math.sin(s.t1 - 2 * s.t2) - 2 * s12 * m2 * (s.w2 * s.w2 * L2 + s.w1 * s.w1 * L1 * c12)) / (L1 * den);
+                const dw2 = (2 * s12 * (s.w1 * s.w1 * L1 * (m1 + m2) + g * (m1 + m2) * Math.cos(s.t1) + s.w2 * s.w2 * L2 * m2 * c12)) / (L2 * den);
+                return { dt1: s.w1, dt2: s.w2, dw1, dw2 };
+            }
+            function rk4Step(s, h) {
+                const a = deriv(s);
+                const s2 = { t1: s.t1 + .5 * h * a.dt1, t2: s.t2 + .5 * h * a.dt2, w1: s.w1 + .5 * h * a.dw1, w2: s.w2 + .5 * h * a.dw2 };
+                const b = deriv(s2);
+                const s3 = { t1: s.t1 + .5 * h * b.dt1, t2: s.t2 + .5 * h * b.dt2, w1: s.w1 + .5 * h * b.dw1, w2: s.w2 + .5 * h * b.dw2 };
+                const c = deriv(s3);
+                const s4 = { t1: s.t1 + h * c.dt1, t2: s.t2 + h * c.dt2, w1: s.w1 + h * c.dw1, w2: s.w2 + h * c.dw2 };
+                const d = deriv(s4);
+                s.t1 += (h / 6) * (a.dt1 + 2 * b.dt1 + 2 * c.dt1 + d.dt1);
+                s.t2 += (h / 6) * (a.dt2 + 2 * b.dt2 + 2 * c.dt2 + d.dt2);
+                s.w1 += (h / 6) * (a.dw1 + 2 * b.dw1 + 2 * c.dw1 + d.dw1);
+                s.w2 += (h / 6) * (a.dw2 + 2 * b.dw2 + 2 * c.dw2 + d.dw2);
+            }
+
+            const top = {
+                state: null, trail: [], trailLen: 320,
+                init() { this.state = { t1: ui.t1.value * DEG, t2: ui.t2.value * DEG, w1: 0, w2: 0 }; this.trail = []; }
+            };
+
+            const grid = {
+                N: 9,
+                // CHANGED: use relative offsets around the dial angles (degrees)
+                stepsDeg: [-2, -1.5, -1, -0.5, 0, 0.5, 1, 1.5, 2],
+                cells: null, trails: null, trailLen: 90, drawTrails: false,
+                init() {
+                    const b1 = ui.t1.value * DEG, b2 = ui.t2.value * DEG;
+                    this.cells = []; this.trails = [];
+                    for (let j = 0; j < this.N; j++) {
+                        const row = [], rowT = [];
+                        for (let i = 0; i < this.N; i++) {
+                            row.push({ t1: b1 + this.stepsDeg[i] * DEG, t2: b2 + this.stepsDeg[j] * DEG, w1: 0, w2: 0 });
+                            rowT.push([]);
+                        }
+                        this.cells.push(row); this.trails.push(rowT);
+                    }
+                }
+            };
+
+            function drawTop(ctx, w, h) {
+                ctx.clearRect(0, 0, w, h);
+                const cx = w / 2, cy = 18;
+                const L = Math.min(w, h) * 0.28, L1 = L, L2 = L;
+
+                if (ui.trailTop.checked) {
+                    ctx.lineWidth = 2; ctx.strokeStyle = getComputedStyle(wrap).getPropertyValue('--c-trail').trim();
+                    ctx.beginPath(); for (const p of top.trail) { ctx.lineTo(p.x, p.y) } ctx.stroke();
+                }
+
+                const x1 = cx + L1 * Math.sin(top.state.t1), y1 = cy + L1 * Math.cos(top.state.t1);
+                const x2 = x1 + L2 * Math.sin(top.state.t2), y2 = y1 + L2 * Math.cos(top.state.t2);
+
+                ctx.strokeStyle = "#000"; ctx.lineWidth = 6; ctx.lineCap = "round";
+                ctx.beginPath(); ctx.moveTo(cx, cy); ctx.lineTo(x1, y1); ctx.lineTo(x2, y2); ctx.stroke();
+
+                const c1 = getComputedStyle(wrap).getPropertyValue('--c-rod1').trim();
+                const c2 = getComputedStyle(wrap).getPropertyValue('--c-rod2').trim();
+                const ca = getComputedStyle(wrap).getPropertyValue('--c-accent').trim();
+
+                ctx.strokeStyle = c1; ctx.lineWidth = 4; ctx.beginPath(); ctx.moveTo(cx, cy); ctx.lineTo(x1, y1); ctx.stroke();
+                ctx.strokeStyle = c2; ctx.beginPath(); ctx.moveTo(x1, y1); ctx.lineTo(x2, y2); ctx.stroke();
+                ctx.fillStyle = c1; ctx.beginPath(); ctx.arc(x1, y1, 8, 0, TAU); ctx.fill();
+                ctx.fillStyle = c2; ctx.beginPath(); ctx.arc(x2, y2, 10, 0, TAU); ctx.fill();
+                ctx.fillStyle = ca; ctx.beginPath(); ctx.arc(cx, cy, 5, 0, TAU); ctx.fill();
+
+                if (ui.trailTop.checked) {
+                    top.trail.push({ x: x2, y: y2 }); if (top.trail.length > top.trailLen) top.trail.shift();
+                }
+            }
+
+            function drawGrid(ctx, w, h) {
+                ctx.clearRect(0, 0, w, h);
+                const marginL = 46, marginB = 40, marginT = 14, marginR = 14;
+                const gw = w - marginL - marginR, gh = h - marginT - marginB;
+                const N = grid.N, cw = gw / N, ch = gh / N;
+
+                ctx.save(); ctx.translate(marginL, marginT);
+                ctx.fillStyle = "#000"; ctx.fillRect(0, 0, gw, gh);
+
+                // light grid
+                ctx.lineWidth = 1; ctx.strokeStyle = getComputedStyle(wrap).getPropertyValue('--c-grid').trim();
+                ctx.beginPath();
+                for (let i = 0; i <= N; i++) { const x = i * cw, y = i * ch; ctx.moveTo(x, 0); ctx.lineTo(x, gh); ctx.moveTo(0, y); ctx.lineTo(gw, y); }
+                ctx.stroke();
+
+                // centered zero-axes (center cell)
+                const zeroIdx = 4;
+                const zx = (zeroIdx + 0.5) * cw;
+                const zy = (zeroIdx + 0.5) * ch;
+                ctx.lineWidth = 2.5; ctx.strokeStyle = getComputedStyle(wrap).getPropertyValue('--c-accent').trim();
+                ctx.beginPath(); ctx.moveTo(zx, 0); ctx.lineTo(zx, gh); ctx.moveTo(0, zy); ctx.lineTo(gw, zy); ctx.stroke();
+
+                // axis labels (CHANGED: show dial angle ± relative offsets)
+                const cLabel = getComputedStyle(wrap).getPropertyValue('--c-label').trim();
+                ctx.fillStyle = cLabel; ctx.font = "12px system-ui,-apple-system,Segoe UI,Roboto,Ubuntu,Helvetica,Arial,sans-serif";
+                const baseT1 = parseFloat(ui.t1.value);
+                const baseT2 = parseFloat(ui.t2.value);
+
+                // bottom labels for θ₁
+                ctx.textAlign = "center"; ctx.textBaseline = "top";
+                for (let i = 0; i < N; i++) {
+                    const x = i * cw + cw / 2;
+                    const tick = (baseT1 + grid.stepsDeg[i]).toFixed(1);
+                    ctx.fillText(String(tick), x, gh + 6);
+                }
+                // left labels for θ₂
+                ctx.textAlign = "right"; ctx.textBaseline = "middle";
+                for (let j = 0; j < N; j++) {
+                    const y = j * ch + ch / 2;
+                    const tick = (baseT2 + grid.stepsDeg[j]).toFixed(1);
+                    ctx.fillText(String(tick), -6, y);
+                }
+
+                // axis titles
+                ctx.fillStyle = "#fff"; ctx.textAlign = "right"; ctx.textBaseline = "bottom"; ctx.fillText("Δθ₂ (°)", -6, -4);
+                ctx.textAlign = "center"; ctx.textBaseline = "top"; ctx.fillText("Δθ₁ (°)", gw / 2, gh + 24);
+
+                // colors
+                const c1 = getComputedStyle(wrap).getPropertyValue('--c-rod1').trim();
+                const c2 = getComputedStyle(wrap).getPropertyValue('--c-rod2').trim();
+                const cTrail = getComputedStyle(wrap).getPropertyValue('--c-trail').trim();
+                const cAccent = getComputedStyle(wrap).getPropertyValue('--c-accent').trim();
+
+                for (let j = 0; j < N; j++) {
+                    for (let i = 0; i < N; i++) {
+                        const s = grid.cells[j][i];
+                        const ox = i * cw, oy = j * ch;
+                        const cx = ox + cw / 2, cy = oy + 8;
+                        const Lp = Math.min(cw, ch) * 0.32;
+
+                        // optional small trails
+                        if (grid.drawTrails) {
+                            const tr = grid.trails[j][i];
+                            ctx.strokeStyle = cTrail; ctx.lineWidth = 1.3;
+                            ctx.beginPath(); for (const p of tr) { ctx.lineTo(ox + p.x, oy + p.y); } ctx.stroke();
+                        }
+
+                        const x1 = cx + Lp * Math.sin(s.t1), y1 = cy + Lp * Math.cos(s.t1);
+                        const x2 = x1 + Lp * Math.sin(s.t2), y2 = y1 + Lp * Math.cos(s.t2);
+
+                        ctx.strokeStyle = "#000"; ctx.lineWidth = 2.5; ctx.lineCap = "round";
+                        ctx.beginPath(); ctx.moveTo(cx, cy); ctx.lineTo(x1, y1); ctx.lineTo(x2, y2); ctx.stroke();
+
+                        ctx.strokeStyle = c1; ctx.lineWidth = 1.8; ctx.beginPath(); ctx.moveTo(cx, cy); ctx.lineTo(x1, y1); ctx.stroke();
+                        ctx.strokeStyle = c2; ctx.beginPath(); ctx.moveTo(x1, y1); ctx.lineTo(x2, y2); ctx.stroke();
+
+                        ctx.fillStyle = c1; ctx.beginPath(); ctx.arc(x1, y1, 2.6, 0, TAU); ctx.fill();
+                        ctx.fillStyle = c2; ctx.beginPath(); ctx.arc(x2, y2, 3.0, 0, TAU); ctx.fill();
+                        ctx.fillStyle = cAccent; ctx.beginPath(); ctx.arc(cx, cy, 2.2, 0, TAU); ctx.fill();
+
+                        if (grid.drawTrails) {
+                            const tr = grid.trails[j][i];
+                            tr.push({ x: (x2 - ox), y: (y2 - oy) }); if (tr.length > grid.trailLen) tr.shift();
+                        }
+                    }
+                }
+                ctx.restore();
+            }
+
+            // sizing
+            let topCtx, gridCtx;
+            function resize() {
+                const w = document.getElementById('dp-wrap').clientWidth - 16;
+                const topW = Math.max(280, w), topH = Math.round(topW / (16 / 9));
+                topCtx = setCanvasSize(topCanvas, topW, topH);
+                const gridSide = Math.max(280, Math.min(w, topW));
+                gridCtx = setCanvasSize(gridCanvas, gridSide, gridSide);
+            }
+            window.addEventListener('resize', resize, { passive: true }); resize();
+
+            function resetFromUI() {
+                ui.t1v.textContent = (+ui.t1.value).toFixed(1) + "°";
+                ui.t2v.textContent = (+ui.t2.value).toFixed(1) + "°";
+                top.init(); grid.init();
+                grid.drawTrails = !!ui.mirrorTrail.checked && !!ui.trailTop.checked;
+                for (let j = 0; j < grid.N; j++)for (let i = 0; i < grid.N; i++)grid.trails[j][i] = [];
+            }
+            ui.t1.addEventListener('change', resetFromUI);
+            ui.t2.addEventListener('change', resetFromUI);
+            ui.t1.addEventListener('input', () => ui.t1v.textContent = (+ui.t1.value).toFixed(1) + "°");
+            ui.t2.addEventListener('input', () => ui.t2v.textContent = (+ui.t2.value).toFixed(1) + "°");
+            ui.trailTop.addEventListener('change', () => {
+                if (!ui.trailTop.checked) top.trail.length = 0;
+                if (ui.mirrorTrail.checked) {
+                    grid.drawTrails = ui.trailTop.checked;
+                    for (let j = 0; j < grid.N; j++)for (let i = 0; i < grid.N; i++)grid.trails[j][i] = [];
+                }
+            });
+            ui.mirrorTrail.addEventListener('change', () => {
+                grid.drawTrails = !!ui.mirrorTrail.checked && !!ui.trailTop.checked;
+                for (let j = 0; j < grid.N; j++)for (let i = 0; i < grid.N; i++)grid.trails[j][i] = [];
+            });
+
+            resetFromUI();
+
+            let last = performance.now();
+            function frame(now) {
+                const dt = Math.min(0.04, (now - last) / 1000); last = now;
+                const h = 1 / 240; let t = dt;
+                while (t > 0) {
+                    const step = Math.min(h, t);
+                    rk4Step(top.state, step);
+                    for (let j = 0; j < grid.N; j++)for (let i = 0; i < grid.N; i++)rk4Step(grid.cells[j][i], step);
+                    t -= step;
+                }
+                drawTop(topCtx, topCanvas.width / DPR, topCanvas.height / DPR);
+                drawGrid(gridCtx, gridCanvas.width / DPR, gridCanvas.height / DPR);
+                requestAnimationFrame(frame);
+            }
+            requestAnimationFrame(frame);
+        })();
+    </script>
+</div>
